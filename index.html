@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="PhD Planner"/>
+  <meta name="theme-color" content="#500000"/>
+  <meta name="description" content="Texas A&M PhD Study Organizer — semester-based academic planner"/>
+  <title>PhD Planner</title>
+
+  <!-- PWA Manifest (inline via data URI) -->
+  <link rel="manifest" href="manifest.json"/>
+
+  <!-- Apple Touch Icons (inline SVG → base64) -->
+  <link rel="apple-touch-icon" href="icon-192.png"/>
+  <link rel="icon" type="image/png" href="icon-192.png"/>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { height: 100%; background: #F2EFEC; }
+    body {
+      height: 100%;
+      font-family: 'DM Sans', sans-serif;
+      background: #F2EFEC;
+      color: #2B2B2B;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #root { height: 100%; }
+
+    /* Safe area padding for iPhone notch/home indicator */
+    .bottom-nav {
+      padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    }
+    .screen-content {
+      padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* Splash screen */
+    #splash {
+      position: fixed; inset: 0; background: #500000;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; z-index: 9999;
+      transition: opacity 0.4s ease;
+    }
+    #splash svg { margin-bottom: 16px; }
+    #splash h1 { font-family: 'DM Serif Display', serif; color: white; font-size: 22px; letter-spacing: 0.02em; }
+    #splash p { color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 6px; letter-spacing: 0.08em; text-transform: uppercase; }
+    #splash.hidden { opacity: 0; pointer-events: none; }
+  </style>
+</head>
+<body>
+
+<!-- Splash Screen -->
+<div id="splash">
+  <svg width="72" height="72" viewBox="0 0 72 72" fill="none">
+    <rect width="72" height="72" rx="16" fill="#500000"/>
+    <rect x="8" y="8" width="56" height="56" rx="12" fill="#3A0000"/>
+    <!-- notebook -->
+    <rect x="18" y="16" width="34" height="40" rx="3" fill="white" opacity="0.95"/>
+    <rect x="18" y="16" width="6" height="40" rx="3" fill="#C8A25D"/>
+    <!-- lines -->
+    <rect x="28" y="24" width="18" height="2" rx="1" fill="#DDD7D2"/>
+    <rect x="28" y="30" width="14" height="2" rx="1" fill="#DDD7D2"/>
+    <rect x="28" y="36" width="16" height="2" rx="1" fill="#DDD7D2"/>
+    <!-- checkmark -->
+    <circle cx="54" cy="52" r="10" fill="#C8A25D"/>
+    <polyline points="49,52 53,56 59,47" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </svg>
+  <h1>PhD Planner</h1>
+  <p>Texas A&M · Academic Organizer</p>
+</div>
+
+<div id="root"></div>
+
+<!-- React + Babel -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useMemo, useCallback } = React;
+
+// ─── Colors ─────────────────────────────────────────────────────────────────
+const C = {
+  maroon:"#500000",maroonLight:"#6B0000",maroonDark:"#3A0000",
+  offWhite:"#F7F4F2",card:"#EFEAE7",cardBorder:"#DDD7D2",
+  charcoal:"#2B2B2B",gold:"#C8A25D",goldLight:"#D9B87A",
+  blueGray:"#6E7A87",textMuted:"#6B6560",danger:"#B84040",success:"#4A7C59",
+};
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+const Icon = ({ name, size=20, color="currentColor" }) => {
+  const p = {
+    dashboard:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+    archive:<><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></>,
+    settings:<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
+    plus:<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>,
+    check:<polyline points="20 6 9 17 4 12"/>,
+    book:<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></>,
+    globe:<><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></>,
+    alert:<><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></>,
+    chevronLeft:<polyline points="15 18 9 12 15 6"/>,
+    calendar:<><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
+    x:<><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+    edit:<><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></>,
+    trash:<><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {p[name]}
+    </svg>
+  );
+};
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+const todayStr = () => new Date().toISOString().split("T")[0];
+const addDays = (d,n) => { const dt=new Date(d); dt.setDate(dt.getDate()+n); return dt.toISOString().split("T")[0]; };
+const fmtDate = d => { if(!d)return""; const [y,m,day]=d.split("-"); const M=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return `${M[+m-1]} ${+day}, ${y}`; };
+const fmtShort = d => { if(!d)return""; const [y,m,day]=d.split("-"); const M=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return `${M[+m-1]} ${+day}`; };
+const isOverdue = d => d && d < todayStr();
+const isThisWeek = d => d && d >= todayStr() && d <= addDays(todayStr(),7);
+const uid = () => Math.random().toString(36).slice(2,9);
+
+// ─── Seed ────────────────────────────────────────────────────────────────────
+const SEED = {
+  semesters:[
+    {id:"s1",name:"Spring 2026",startDate:"2026-01-13",endDate:"2026-05-10",isCurrent:true},
+    {id:"s2",name:"Fall 2025",startDate:"2025-08-25",endDate:"2025-12-15",isCurrent:false},
+  ],
+  subjects:[
+    {id:"sub1",semesterId:"s1",name:"Special Ed Theory",color:C.maroon},
+    {id:"sub2",semesterId:"s1",name:"Research Methods",color:C.blueGray},
+    {id:"sub3",semesterId:"s1",name:"Disability Studies",color:C.gold},
+    {id:"sub4",semesterId:"s1",name:"Practicum",color:"#4A7C59"},
+    {id:"sub5",semesterId:"s2",name:"Foundations of SpEd",color:C.maroon},
+    {id:"sub6",semesterId:"s2",name:"Assessment Methods",color:C.blueGray},
+  ],
+  assignments:[
+    {id:"a1",semesterId:"s1",subjectId:"sub1",title:"Literature Review Draft",dueDate:addDays(todayStr(),3),status:"InProgress",type:"Paper",notes:"Focus on inclusive pedagogy",link:""},
+    {id:"a2",semesterId:"s1",subjectId:"sub1",title:"Weekly Reading: Ch. 4–6",dueDate:addDays(todayStr(),1),status:"NotStarted",type:"Reading",notes:"",link:""},
+    {id:"a3",semesterId:"s1",subjectId:"sub2",title:"Research Proposal Defense",dueDate:addDays(todayStr(),14),status:"NotStarted",type:"Presentation",notes:"20 mins + Q&A",link:""},
+    {id:"a4",semesterId:"s1",subjectId:"sub2",title:"SPSS Analysis Exercise",dueDate:addDays(todayStr(),-2),status:"NotStarted",type:"Other",notes:"",link:""},
+    {id:"a5",semesterId:"s1",subjectId:"sub3",title:"Case Study Analysis",dueDate:addDays(todayStr(),5),status:"NotStarted",type:"Paper",notes:"",link:""},
+    {id:"a6",semesterId:"s1",subjectId:"sub4",title:"Site Visit Report",dueDate:addDays(todayStr(),-5),status:"Done",type:"Other",notes:"Austin ISD, completed",link:""},
+    {id:"a7",semesterId:"s1",subjectId:"sub1",title:"Midterm Exam",dueDate:addDays(todayStr(),20),status:"NotStarted",type:"Quiz",notes:"",link:""},
+    {id:"a8",semesterId:"s2",subjectId:"sub5",title:"Final Paper",dueDate:"2025-12-10",status:"Done",type:"Paper",notes:"",link:""},
+    {id:"a9",semesterId:"s2",subjectId:"sub6",title:"IEP Portfolio",dueDate:"2025-12-12",status:"Done",type:"Other",notes:"",link:""},
+  ],
+  conferences:[
+    {id:"c1",semesterId:"s1",name:"CEC Annual Convention 2026",startDate:"2026-04-08",endDate:"2026-04-11",location:"Louisville, KY",proposalDeadline:"2025-11-01",registrationDeadline:"2026-03-01",presentationDate:"2026-04-09",status:"Accepted",notes:"Presenting poster on AAC interventions",links:""},
+    {id:"c2",semesterId:"s1",name:"TCASE Spring Conference",startDate:"2026-02-20",endDate:"2026-02-21",location:"Austin, TX",proposalDeadline:addDays(todayStr(),10),registrationDeadline:"2026-02-01",presentationDate:"",status:"Planning",notes:"",links:""},
+    {id:"c3",semesterId:"s2",name:"ASHA Convention 2025",startDate:"2025-11-20",endDate:"2025-11-23",location:"Boston, MA",proposalDeadline:"2025-04-15",registrationDeadline:"2025-10-01",presentationDate:"",status:"Skipped",notes:"",links:""},
+  ],
+};
+
+const loadData = () => { try { const r=localStorage.getItem("phd_v2"); return r?JSON.parse(r):SEED; } catch{return SEED;} };
+const saveData = d => { try { localStorage.setItem("phd_v2",JSON.stringify(d)); } catch{} };
+
+const statusBadge = s => ({
+  NotStarted:{label:"Not Started",bg:"#E8E3E0",color:C.textMuted},
+  InProgress:{label:"In Progress",bg:"#E8F0FF",color:"#3A5A8F"},
+  Done:{label:"Done",bg:"#E6F2EA",color:"#3A6B4A"},
+  Planning:{label:"Planning",bg:"#E8E3E0",color:C.textMuted},
+  Submitted:{label:"Submitted",bg:"#E8F0FF",color:"#3A5A8F"},
+  Accepted:{label:"Accepted",bg:"#E6F2EA",color:"#3A6B4A"},
+  Presented:{label:"Presented",bg:"#F2EBE0",color:"#8A5A20"},
+  Skipped:{label:"Skipped",bg:"#F0E6E6",color:"#8A3A3A"},
+}[s] || {label:s,bg:"#E8E3E0",color:C.textMuted});
+
+const typeIcon = t => ({Reading:"book",Paper:"edit",Presentation:"globe",Quiz:"alert",Other:"check"}[t]||"check");
+const SUBJ_COLORS = [C.maroon,C.blueGray,C.gold,"#4A7C59","#7A5A8F","#8A5A20","#3A5A8F","#7A3A3A"];
+const CONF_ST = ["Planning","Submitted","Accepted","Presented","Skipped"];
+const ASSIGN_ST = ["NotStarted","InProgress","Done"];
+const ASSIGN_TY = ["Reading","Paper","Presentation","Quiz","Other"];
+const FILTERS = ["All","Overdue","This Week","Not Started","In Progress","Done"];
+
+// ─── CSS ─────────────────────────────────────────────────────────────────────
+const CSS = `
+  .app{max-width:430px;margin:0 auto;min-height:100vh;background:#F2EFEC;display:flex;flex-direction:column;position:relative;}
+  .bottom-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:430px;max-width:100vw;background:white;border-top:1px solid #E5E0DB;display:flex;z-index:100;padding-bottom:env(safe-area-inset-bottom,0);}
+  .nav-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px 13px;cursor:pointer;color:#9A9490;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border:none;background:none;-webkit-tap-highlight-color:transparent;font-family:'DM Sans',sans-serif;}
+  .nav-item.active{color:#500000;}
+  .scr{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+
+  /* ── Dashboard header: light background like reference ── */
+  .hdr{background:#F2EFEC;padding:56px 22px 8px;}
+  .hdr-label{display:flex;align-items:center;gap:6px;margin-bottom:6px;}
+  .hdr-dot{width:9px;height:9px;border-radius:50%;background:#500000;flex-shrink:0;}
+  .hdr-tag{font-size:11px;font-weight:700;color:#500000;letter-spacing:.1em;text-transform:uppercase;font-family:'DM Sans',sans-serif;}
+  .hdr h1{font-family:'DM Serif Display',serif;color:#1A1310;font-size:38px;font-weight:400;line-height:1.1;margin-bottom:4px;}
+  .hdr-date{font-size:15px;color:#7A736E;font-weight:400;margin-bottom:0;font-family:'DM Sans',sans-serif;}
+
+  /* ── Dark header variant for sub-screens ── */
+  .hdr-dark{background:#500000;padding:52px 22px 20px;}
+  .hdr-dark h1{font-family:'DM Serif Display',serif;color:white;font-size:26px;font-weight:400;}
+  .hdr-dark p{color:rgba(255,255,255,.65);font-size:14px;margin-top:3px;font-family:'DM Sans',sans-serif;}
+
+  /* ── Stat cards ── */
+  .stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:18px 22px 0;}
+  .stat-card{background:white;border-radius:14px;padding:16px 10px 14px;text-align:center;border:1px solid #E5E0DB;box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  .stat-ic{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;}
+  .stat-n{font-family:'DM Serif Display',serif;font-size:32px;color:#1A1310;line-height:1;margin-bottom:4px;}
+  .stat-n.d{color:#B84040;} .stat-n.w{color:#C8A25D;}
+  .stat-l{font-size:12px;color:#7A736E;font-weight:500;font-family:'DM Sans',sans-serif;}
+
+  /* ── Segmented control ── */
+  .seg{display:flex;margin:18px 22px 0;background:#E8E3DE;border-radius:10px;padding:3px;gap:2px;}
+  .seg-b{flex:1;padding:9px 8px;text-align:center;font-size:13px;font-weight:600;border-radius:8px;cursor:pointer;border:none;background:none;color:#7A736E;letter-spacing:.01em;font-family:'DM Sans',sans-serif;display:flex;align-items:center;justify-content:center;gap:5px;}
+  .seg-b.a{background:white;color:#500000;box-shadow:0 1px 4px rgba(0,0,0,.1);}
+
+  /* ── Subject grid ── */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:18px 22px;}
+  .scard{background:white;border-radius:14px;border:1px solid #E5E0DB;overflow:hidden;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.05);-webkit-tap-highlight-color:transparent;}
+  .scard-acc{width:4px;position:absolute;top:0;bottom:0;left:0;border-radius:14px 0 0 14px;}
+  .scard-wrap{position:relative;}
+  .scard-b{padding:16px 16px 14px 20px;}
+  .scard-n{font-size:16px;font-weight:700;color:#1A1310;line-height:1.25;margin-bottom:12px;font-family:'DM Sans',sans-serif;}
+  .ss{font-size:13px;color:#7A736E;margin-bottom:5px;display:flex;align-items:center;gap:7px;font-family:'DM Sans',sans-serif;}
+  .ss-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+  .prog-w{margin-top:12px;height:3px;background:#F0EBE7;border-radius:2px;overflow:hidden;}
+  .prog-f{height:100%;border-radius:2px;}
+  .prog-lbl{font-size:11px;color:#9A9490;margin-top:5px;text-align:right;font-family:'DM Sans',sans-serif;}
+
+  /* ── Conference list ── */
+  .conf-list{padding:18px 22px;display:flex;flex-direction:column;gap:12px;}
+  .ccard{background:white;border-radius:14px;border:1px solid #E5E0DB;padding:16px;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  .badge{display:inline-block;font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;letter-spacing:.04em;text-transform:uppercase;font-family:'DM Sans',sans-serif;}
+  .empty{text-align:center;padding:52px 24px;}
+  .empty-ic{width:60px;height:60px;border-radius:50%;background:#E8E3DE;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;}
+  .empty h3{font-family:'DM Serif Display',serif;font-size:19px;color:#1A1310;margin-bottom:8px;}
+  .empty p{font-size:14px;color:#7A736E;font-family:'DM Sans',sans-serif;}
+  .fab{position:fixed;bottom:calc(90px + env(safe-area-inset-bottom,0));right:calc(50% - 215px + 18px);width:56px;height:56px;border-radius:50%;background:#500000;color:white;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 20px rgba(80,0,0,.4);z-index:99;}
+  @media(max-width:430px){.fab{right:18px;}}
+
+  /* ── Subject detail header ── */
+  .dhdr{background:#500000;padding:52px 22px 18px;display:flex;align-items:flex-start;gap:12px;}
+  .back{background:rgba(255,255,255,.15);border:none;color:white;border-radius:9px;padding:8px 12px;cursor:pointer;display:flex;align-items:center;gap:4px;font-size:13px;flex-shrink:0;margin-top:2px;font-family:'DM Sans',sans-serif;font-weight:600;}
+  .fstrip{display:flex;gap:7px;padding:14px 22px;overflow-x:auto;scrollbar-width:none;}
+  .fstrip::-webkit-scrollbar{display:none;}
+  .fchip{flex-shrink:0;padding:7px 16px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid #E5E0DB;background:white;color:#7A736E;font-family:'DM Sans',sans-serif;}
+  .fchip.a{background:#500000;border-color:#500000;color:white;}
+  .alist{padding:0 22px;display:flex;flex-direction:column;gap:10px;}
+  .acard{background:white;border-radius:12px;border:1px solid #E5E0DB;padding:15px;cursor:pointer;display:flex;gap:13px;align-items:flex-start;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 3px rgba(0,0,0,.04);}
+  .acard.done{opacity:.55;}
+  .aic{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .at{font-size:15px;font-weight:600;color:#1A1310;font-family:'DM Sans',sans-serif;} .at.done{text-decoration:line-through;}
+  .as{font-size:12px;color:#7A736E;margin-top:3px;font-family:'DM Sans',sans-serif;} .as.d{color:#B84040;font-weight:600;} .as.w{color:#C8A25D;font-weight:600;}
+  .arch-list{padding:18px 22px;display:flex;flex-direction:column;gap:12px;}
+  .arcard{background:white;border-radius:14px;border:1px solid #E5E0DB;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  .arcard-n{font-family:'DM Serif Display',serif;font-size:20px;color:#1A1310;}
+  .arcard-d{font-size:13px;color:#7A736E;margin-top:3px;font-family:'DM Sans',sans-serif;}
+  .ar-stats{display:flex;gap:16px;margin-top:14px;flex-wrap:wrap;}
+  .ar-s{font-size:13px;color:#7A736E;font-family:'DM Sans',sans-serif;} .ar-s strong{color:#500000;font-weight:700;}
+  .ss-sec{padding:18px 22px;}
+  .ss-sec h2{font-family:'DM Serif Display',serif;font-size:17px;color:#1A1310;margin-bottom:12px;border-bottom:1px solid #E5E0DB;padding-bottom:10px;}
+  .ss-item{background:white;border-radius:10px;border:1px solid #E5E0DB;padding:13px 16px;margin-bottom:9px;display:flex;align-items:center;justify-content:space-between;}
+  .ss-lbl{font-size:15px;color:#1A1310;font-weight:500;font-family:'DM Sans',sans-serif;}
+  .ss-sub{font-size:12px;color:#7A736E;margin-top:2px;font-family:'DM Sans',sans-serif;}
+  .cdot{width:9px;height:9px;border-radius:50%;background:#500000;}
+  .ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;display:flex;align-items:flex-end;justify-content:center;}
+  .sheet{background:white;border-radius:22px 22px 0 0;width:100%;max-width:430px;max-height:92vh;overflow-y:auto;padding:22px 22px calc(44px + env(safe-area-inset-bottom,0));}
+  .sh-h{width:40px;height:4px;background:#E5E0DB;border-radius:2px;margin:0 auto 20px;}
+  .sheet h2{font-family:'DM Serif Display',serif;font-size:22px;color:#1A1310;margin-bottom:20px;}
+  .fg{margin-bottom:16px;}
+  .fl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#7A736E;margin-bottom:6px;display:block;font-family:'DM Sans',sans-serif;}
+  .fi{width:100%;padding:12px 14px;border:1.5px solid #E5E0DB;border-radius:10px;font-size:15px;color:#1A1310;font-family:'DM Sans',sans-serif;background:white;}
+  .fi:focus{outline:none;border-color:#500000;}
+  .fr{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .bp{width:100%;padding:14px;background:#500000;color:white;border:none;border-radius:11px;font-size:16px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;margin-top:8px;}
+  .bs{width:100%;padding:13px;background:white;color:#500000;border:2px solid #500000;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;margin-top:8px;}
+  .bdanger{background:#B84040;}
+  .cp{display:flex;gap:9px;flex-wrap:wrap;}
+  .csw{width:32px;height:32px;border-radius:50%;cursor:pointer;border:3px solid transparent;}
+  .csw.sel{border-color:#1A1310;transform:scale(1.15);}
+  .dr{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #F0EBE7;}
+  .dr:last-child{border:none;}
+  .dk{font-size:11px;color:#7A736E;text-transform:uppercase;letter-spacing:.06em;font-weight:700;font-family:'DM Sans',sans-serif;}
+  .dv{font-size:14px;color:#1A1310;font-weight:500;text-align:right;max-width:60%;font-family:'DM Sans',sans-serif;}
+`;
+
+// ─── App ─────────────────────────────────────────────────────────────────────
+function App() {
+  const [data, setData] = useState(loadData);
+  const [tab, setTab] = useState("dashboard");
+  const [seg, setSeg] = useState("assignments");
+  const [selSub, setSelSub] = useState(null);
+  const [selConf, setSelConf] = useState(null);
+  const [selAssign, setSelAssign] = useState(null);
+  const [filter, setFilter] = useState("All");
+  const [modal, setModal] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+
+  const upd = d => { setData(d); saveData(d); };
+
+  const curSem = data.semesters.find(s=>s.isCurrent);
+  const curSubs = data.subjects.filter(s=>s.semesterId===curSem?.id);
+  const curAssigns = data.assignments.filter(a=>a.semesterId===curSem?.id);
+  const curConfs = data.conferences.filter(c=>c.semesterId===curSem?.id);
+
+  const openN = curAssigns.filter(a=>a.status!=="Done").length;
+  const weekN = curAssigns.filter(a=>a.status!=="Done"&&isThisWeek(a.dueDate)).length;
+  const overdueN = curAssigns.filter(a=>a.status!=="Done"&&isOverdue(a.dueDate)).length;
+
+  const subStats = id => {
+    const a = curAssigns.filter(x=>x.subjectId===id);
+    return {
+      open:a.filter(x=>x.status!=="Done").length,
+      week:a.filter(x=>x.status!=="Done"&&isThisWeek(x.dueDate)).length,
+      overdue:a.filter(x=>x.status!=="Done"&&isOverdue(x.dueDate)).length,
+      done:a.filter(x=>x.status==="Done").length,
+      total:a.length,
+    };
+  };
+
+  const filtAssigns = useMemo(()=>{
+    if(!selSub) return [];
+    let list = curAssigns.filter(a=>a.subjectId===selSub.id);
+    if(filter==="Overdue") list=list.filter(a=>a.status!=="Done"&&isOverdue(a.dueDate));
+    else if(filter==="This Week") list=list.filter(a=>a.status!=="Done"&&isThisWeek(a.dueDate));
+    else if(filter==="Not Started") list=list.filter(a=>a.status==="NotStarted");
+    else if(filter==="In Progress") list=list.filter(a=>a.status==="InProgress");
+    else if(filter==="Done") list=list.filter(a=>a.status==="Done");
+    return list.sort((a,b)=>(a.dueDate||"")<(b.dueDate||"")?-1:1);
+  },[selSub,curAssigns,filter]);
+
+  const pastSems = data.semesters.filter(s=>!s.isCurrent);
+
+  // Mutations
+  const addSub = f => upd({...data,subjects:[...data.subjects,{id:uid(),semesterId:curSem.id,...f}]});
+  const editSub = (id,f) => upd({...data,subjects:data.subjects.map(s=>s.id===id?{...s,...f}:s)});
+  const delSub = id => { upd({...data,subjects:data.subjects.filter(s=>s.id!==id),assignments:data.assignments.filter(a=>a.subjectId!==id)}); setSelSub(null); };
+  const addA = f => upd({...data,assignments:[...data.assignments,{id:uid(),semesterId:curSem.id,...f}]});
+  const editA = (id,f) => upd({...data,assignments:data.assignments.map(a=>a.id===id?{...a,...f}:a)});
+  const delA = id => { upd({...data,assignments:data.assignments.filter(a=>a.id!==id)}); setSelAssign(null); };
+  const cycleA = a => { const cy=["NotStarted","InProgress","Done"]; editA(a.id,{...a,status:cy[(cy.indexOf(a.status)+1)%3]}); };
+  const addC = f => upd({...data,conferences:[...data.conferences,{id:uid(),semesterId:curSem.id,...f}]});
+  const editC = (id,f) => upd({...data,conferences:data.conferences.map(c=>c.id===id?{...c,...f}:c)});
+  const delC = id => { upd({...data,conferences:data.conferences.filter(c=>c.id!==id)}); setSelConf(null); };
+  const addSem = f => upd({...data,semesters:[...data.semesters,{id:uid(),...f,isCurrent:false}]});
+  const setCur = id => upd({...data,semesters:data.semesters.map(s=>({...s,isCurrent:s.id===id}))});
+
+  // Modals
+  const closeModal = () => { setModal(null); setEditTarget(null); };
+
+  const AssignDetail = ({a,onClose}) => {
+    const sb=statusBadge(a.status),od=a.status!=="Done"&&isOverdue(a.dueDate),tw=a.status!=="Done"&&isThisWeek(a.dueDate);
+    const subj=data.subjects.find(s=>s.id===a.subjectId);
+    return (
+      <div className="ov" onClick={onClose}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:4}}>
+            <h2 style={{marginBottom:0,flex:1}}>{a.title}</h2>
+            <button style={{background:"none",border:"none",cursor:"pointer",padding:"4px 0 0 10px"}} onClick={onClose}><Icon name="x" size={18} color={C.textMuted}/></button>
+          </div>
+          {subj&&<div style={{marginBottom:10}}><span className="badge" style={{background:subj.color+"22",color:subj.color}}>{subj.name}</span></div>}
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
+            <span className="badge" style={{background:sb.bg,color:sb.color}}>{sb.label}</span>
+            <span className="badge" style={{background:C.card,color:C.textMuted}}>{a.type}</span>
+            {od&&<span className="badge" style={{background:"#F0E6E6",color:C.danger}}>Overdue</span>}
+            {tw&&!od&&<span className="badge" style={{background:"#FFF8EC",color:C.gold}}>This Week</span>}
+          </div>
+          <div style={{background:C.card,borderRadius:10,padding:"4px 14px",marginBottom:16}}>
+            <div className="dr"><span className="dk">Due Date</span><span className="dv" style={{color:od?C.danger:C.charcoal}}>{a.dueDate?fmtDate(a.dueDate):"—"}</span></div>
+            {a.notes&&<div className="dr"><span className="dk">Notes</span><span className="dv">{a.notes}</span></div>}
+            {a.link&&<div className="dr"><span className="dk">Link</span><span className="dv" style={{color:C.maroon}}><a href={a.link} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Open link</a></span></div>}
+          </div>
+          <div style={{display:"flex",gap:8,marginBottom:8}}>
+            <button className="bs" style={{flex:1}} onClick={()=>{onClose();setEditTarget(a);setModal("assignment");}}>Edit</button>
+            <button className="bp" style={{flex:1,marginTop:0}} onClick={()=>{cycleA(a);onClose();}}>
+              Mark {a.status==="Done"?"Not Started":a.status==="NotStarted"?"In Progress":"Done"}
+            </button>
+          </div>
+          <button className="bp bdanger" onClick={()=>{if(window.confirm("Delete assignment?"))delA(a.id);}}>Delete</button>
+        </div>
+      </div>
+    );
+  };
+
+  const ConfDetail = ({c,onClose}) => {
+    const sb=statusBadge(c.status);
+    return (
+      <div className="ov" onClick={onClose}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
+            <h2 style={{marginBottom:0,flex:1,fontSize:18}}>{c.name}</h2>
+            <button style={{background:"none",border:"none",cursor:"pointer",padding:"4px 0 0 10px"}} onClick={onClose}><Icon name="x" size={18} color={C.textMuted}/></button>
+          </div>
+          <div style={{marginBottom:14}}><span className="badge" style={{background:sb.bg,color:sb.color}}>{sb.label}</span></div>
+          <div style={{background:C.card,borderRadius:10,padding:"4px 14px",marginBottom:16}}>
+            {c.location&&<div className="dr"><span className="dk">Location</span><span className="dv">{c.location}</span></div>}
+            <div className="dr"><span className="dk">Dates</span><span className="dv">{fmtShort(c.startDate)} – {fmtShort(c.endDate)}</span></div>
+            {c.proposalDeadline&&<div className="dr"><span className="dk">Proposal Due</span><span className="dv" style={{color:isOverdue(c.proposalDeadline)?C.danger:C.charcoal}}>{fmtDate(c.proposalDeadline)}</span></div>}
+            {c.registrationDeadline&&<div className="dr"><span className="dk">Registration</span><span className="dv">{fmtDate(c.registrationDeadline)}</span></div>}
+            {c.presentationDate&&<div className="dr"><span className="dk">Presentation</span><span className="dv">{fmtDate(c.presentationDate)}</span></div>}
+            {c.notes&&<div className="dr"><span className="dk">Notes</span><span className="dv">{c.notes}</span></div>}
+          </div>
+          <div style={{display:"flex",gap:8,marginBottom:8}}>
+            <button className="bs" style={{flex:1}} onClick={()=>{onClose();setEditTarget(c);setModal("conference");}}>Edit</button>
+          </div>
+          <button className="bp bdanger" onClick={()=>{if(window.confirm("Delete conference?"))delC(c.id);}}>Delete</button>
+        </div>
+      </div>
+    );
+  };
+
+  // Forms
+  const SubjForm = () => {
+    const [f,setF]=useState({name:editTarget?.name||"",color:editTarget?.color||C.maroon});
+    return (
+      <div className="ov" onClick={closeModal}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <h2>{editTarget?"Edit Subject":"Add Subject"}</h2>
+          <div className="fg"><label className="fl">Subject Name</label><input className="fi" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder="e.g. Research Methods"/></div>
+          <div className="fg"><label className="fl">Color</label><div className="cp">{SUBJ_COLORS.map(c=><div key={c} className={`csw${f.color===c?" sel":""}`} style={{background:c}} onClick={()=>setF({...f,color:c})}/>)}</div></div>
+          <button className="bp" onClick={()=>{if(!f.name.trim())return;editTarget?editSub(editTarget.id,f):addSub(f);closeModal();}}>{editTarget?"Save":"Add Subject"}</button>
+        </div>
+      </div>
+    );
+  };
+
+  const AssignForm = () => {
+    const [f,setF]=useState({subjectId:editTarget?.subjectId||selSub?.id||curSubs[0]?.id||"",title:editTarget?.title||"",dueDate:editTarget?.dueDate||"",status:editTarget?.status||"NotStarted",type:editTarget?.type||"Other",notes:editTarget?.notes||"",link:editTarget?.link||""});
+    return (
+      <div className="ov" onClick={closeModal}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <h2>{editTarget?"Edit Assignment":"Add Assignment"}</h2>
+          <div className="fg"><label className="fl">Title</label><input className="fi" value={f.title} onChange={e=>setF({...f,title:e.target.value})} placeholder="Assignment title"/></div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Due Date</label><input type="date" className="fi" value={f.dueDate} onChange={e=>setF({...f,dueDate:e.target.value})}/></div>
+            <div className="fg"><label className="fl">Subject</label><select className="fi" value={f.subjectId} onChange={e=>setF({...f,subjectId:e.target.value})}>{curSubs.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+          </div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Type</label><select className="fi" value={f.type} onChange={e=>setF({...f,type:e.target.value})}>{ASSIGN_TY.map(t=><option key={t} value={t}>{t}</option>)}</select></div>
+            <div className="fg"><label className="fl">Status</label><select className="fi" value={f.status} onChange={e=>setF({...f,status:e.target.value})}>{ASSIGN_ST.map(s=><option key={s} value={s}>{s==="NotStarted"?"Not Started":s==="InProgress"?"In Progress":s}</option>)}</select></div>
+          </div>
+          <div className="fg"><label className="fl">Notes</label><textarea className="fi" value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} rows={2} placeholder="Optional..."/></div>
+          <div className="fg"><label className="fl">Link</label><input className="fi" value={f.link} onChange={e=>setF({...f,link:e.target.value})} placeholder="https://..."/></div>
+          <button className="bp" onClick={()=>{if(!f.title.trim())return;editTarget?editA(editTarget.id,f):addA(f);closeModal();}}>{editTarget?"Save":"Add Assignment"}</button>
+        </div>
+      </div>
+    );
+  };
+
+  const ConfForm = () => {
+    const [f,setF]=useState({name:editTarget?.name||"",startDate:editTarget?.startDate||"",endDate:editTarget?.endDate||"",location:editTarget?.location||"",proposalDeadline:editTarget?.proposalDeadline||"",registrationDeadline:editTarget?.registrationDeadline||"",presentationDate:editTarget?.presentationDate||"",status:editTarget?.status||"Planning",notes:editTarget?.notes||"",links:editTarget?.links||""});
+    return (
+      <div className="ov" onClick={closeModal}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <h2>{editTarget?"Edit Conference":"Add Conference"}</h2>
+          <div className="fg"><label className="fl">Conference Name</label><input className="fi" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder="e.g. CEC Annual Convention"/></div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Start Date</label><input type="date" className="fi" value={f.startDate} onChange={e=>setF({...f,startDate:e.target.value})}/></div>
+            <div className="fg"><label className="fl">End Date</label><input type="date" className="fi" value={f.endDate} onChange={e=>setF({...f,endDate:e.target.value})}/></div>
+          </div>
+          <div className="fg"><label className="fl">Location</label><input className="fi" value={f.location} onChange={e=>setF({...f,location:e.target.value})} placeholder="City, State"/></div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Proposal Deadline</label><input type="date" className="fi" value={f.proposalDeadline} onChange={e=>setF({...f,proposalDeadline:e.target.value})}/></div>
+            <div className="fg"><label className="fl">Registration</label><input type="date" className="fi" value={f.registrationDeadline} onChange={e=>setF({...f,registrationDeadline:e.target.value})}/></div>
+          </div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Presentation</label><input type="date" className="fi" value={f.presentationDate} onChange={e=>setF({...f,presentationDate:e.target.value})}/></div>
+            <div className="fg"><label className="fl">Status</label><select className="fi" value={f.status} onChange={e=>setF({...f,status:e.target.value})}>{CONF_ST.map(s=><option key={s} value={s}>{s}</option>)}</select></div>
+          </div>
+          <div className="fg"><label className="fl">Notes</label><textarea className="fi" value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} rows={2}/></div>
+          <button className="bp" onClick={()=>{if(!f.name.trim())return;editTarget?editC(editTarget.id,f):addC(f);closeModal();}}>{editTarget?"Save":"Add Conference"}</button>
+        </div>
+      </div>
+    );
+  };
+
+  const SemForm = () => {
+    const [f,setF]=useState({name:"",startDate:"",endDate:""});
+    return (
+      <div className="ov" onClick={closeModal}>
+        <div className="sheet" onClick={e=>e.stopPropagation()}>
+          <div className="sh-h"/>
+          <h2>Add Semester</h2>
+          <div className="fg"><label className="fl">Name</label><input className="fi" value={f.name} onChange={e=>setF({...f,name:e.target.value})} placeholder="e.g. Fall 2026"/></div>
+          <div className="fr">
+            <div className="fg"><label className="fl">Start</label><input type="date" className="fi" value={f.startDate} onChange={e=>setF({...f,startDate:e.target.value})}/></div>
+            <div className="fg"><label className="fl">End</label><input type="date" className="fi" value={f.endDate} onChange={e=>setF({...f,endDate:e.target.value})}/></div>
+          </div>
+          <button className="bp" onClick={()=>{if(!f.name.trim())return;addSem(f);closeModal();}}>Add Semester</button>
+        </div>
+      </div>
+    );
+  };
+
+  // Screens
+  const Dashboard = () => (
+    <>
+      <div className="hdr">
+        <div className="hdr-label"><div className="hdr-dot"/><span className="hdr-tag">Current Semester</span></div>
+        <h1>{curSem?.name||"No Semester"}</h1>
+        {curSem&&<div className="hdr-date">{fmtDate(curSem.startDate)} – {fmtDate(curSem.endDate)}</div>}
+      </div>
+      <div className="stat-row">
+        <div className="stat-card">
+          <div className="stat-ic" style={{background:"#F5EDEB"}}><Icon name="book" size={18} color="#500000"/></div>
+          <div className="stat-n">{openN}</div>
+          <div className="stat-l">Open</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-ic" style={{background:"#FBF5E8"}}><Icon name="calendar" size={18} color="#C8A25D"/></div>
+          <div className={`stat-n${weekN>0?" w":""}`}>{weekN}</div>
+          <div className="stat-l">This week</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-ic" style={{background:"#F9EDEC"}}><Icon name="alert" size={18} color="#B84040"/></div>
+          <div className={`stat-n${overdueN>0?" d":""}`}>{overdueN}</div>
+          <div className="stat-l">Overdue</div>
+        </div>
+      </div>
+      <div className="seg">
+        <button className={`seg-b${seg==="assignments"?" a":""}`} onClick={()=>setSeg("assignments")}>
+          <Icon name="book" size={14} color={seg==="assignments"?"#500000":"#7A736E"}/>Subjects
+        </button>
+        <button className={`seg-b${seg==="conferences"?" a":""}`} onClick={()=>setSeg("conferences")}>
+          <Icon name="globe" size={14} color={seg==="conferences"?"#500000":"#7A736E"}/>
+          Conferences{curConfs.length>0?` (${curConfs.length})`:""}
+        </button>
+      </div>
+      {seg==="assignments"?(
+        curSubs.length===0?(
+          <div className="empty" style={{marginTop:24}}><div className="empty-ic"><Icon name="book" size={24} color={C.textMuted}/></div><h3>No Subjects Yet</h3><p>Tap + to add your first subject</p></div>
+        ):(
+          <div className="grid">
+            {curSubs.map(sub=>{
+              const st=subStats(sub.id),pct=st.total>0?(st.done/st.total)*100:0;
+              return (
+                <div key={sub.id} className="scard" onClick={()=>{setSelSub(sub);setFilter("All");}}>
+                  <div className="scard-wrap" style={{position:"relative"}}>
+                    <div style={{position:"absolute",top:0,bottom:0,left:0,width:4,background:sub.color,borderRadius:"14px 0 0 14px"}}/>
+                    <div className="scard-b">
+                      <div className="scard-n">{sub.name}</div>
+                      <div className="ss"><div className="ss-dot" style={{background:"#C8A25D"}}/>{st.week} this week</div>
+                      <div className="ss"><div className="ss-dot" style={{background:"#500000"}}/>{st.open} open</div>
+                      {st.overdue>0&&<div className="ss"><div className="ss-dot" style={{background:"#B84040"}}/><span style={{color:"#B84040",fontWeight:600}}>{st.overdue} overdue</span></div>}
+                      <div className="prog-w"><div className="prog-f" style={{width:pct+"%",background:sub.color}}/></div>
+                      <div className="prog-lbl">{st.done}/{st.total}</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ):(
+        curConfs.length===0?(
+          <div className="empty" style={{marginTop:24}}><div className="empty-ic"><Icon name="globe" size={24} color={C.textMuted}/></div><h3>No Conferences Yet</h3><p>Tap + to add a conference</p></div>
+        ):(
+          <div className="conf-list">
+            {curConfs.map(c=>{
+              const sb=statusBadge(c.status);
+              return (
+                <div key={c.id} className="ccard" onClick={()=>setSelConf(c)}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                    <div style={{fontWeight:700,fontSize:14,flex:1}}>{c.name}</div>
+                    <span className="badge" style={{background:sb.bg,color:sb.color,flexShrink:0,marginLeft:8}}>{sb.label}</span>
+                  </div>
+                  <div style={{fontSize:12,color:C.textMuted,marginTop:3}}>{c.location&&`${c.location} · `}{fmtShort(c.startDate)} – {fmtShort(c.endDate)}</div>
+                  {c.proposalDeadline&&!isOverdue(c.proposalDeadline)&&<div style={{marginTop:6,fontSize:11,color:C.textMuted}}>Proposal due {fmtShort(c.proposalDeadline)}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+      {selConf&&<ConfDetail c={selConf} onClose={()=>setSelConf(null)}/>}
+    </>
+  );
+
+  const SubjectDetail = () => {
+    const s=selSub; if(!s)return null;
+    return (
+      <>
+        <div className="dhdr">
+          <button className="back" onClick={()=>setSelSub(null)}><Icon name="chevronLeft" size={15} color="white"/>Back</button>
+          <h1 style={{fontFamily:"'DM Serif Display',serif",color:"white",fontSize:22,fontWeight:600}}>{s.name}</h1>
+        </div>
+        <div className="fstrip">{FILTERS.map(f=><button key={f} className={`fchip${filter===f?" a":""}`} onClick={()=>setFilter(f)}>{f}</button>)}</div>
+        <div className="alist">
+          {filtAssigns.length===0?(
+            <div className="empty"><div className="empty-ic"><Icon name="check" size={24} color={C.textMuted}/></div><h3>No Assignments</h3><p>Tap + to add one</p></div>
+          ):filtAssigns.map(a=>{
+            const od=a.status!=="Done"&&isOverdue(a.dueDate),tw=a.status!=="Done"&&isThisWeek(a.dueDate);
+            const sb=statusBadge(a.status);
+            return (
+              <div key={a.id} className={`acard${a.status==="Done"?" done":""}`} onClick={()=>setSelAssign(a)}>
+                <div className="aic" style={{background:od?"#F0E6E6":tw?"#FFF8EC":C.card}}><Icon name={typeIcon(a.type)} size={16} color={od?C.danger:tw?C.gold:C.blueGray}/></div>
+                <div style={{flex:1}}>
+                  <div className={`at${a.status==="Done"?" done":""}`}>{a.title}</div>
+                  <div className={`as${od?" d":tw?" w":""}`}>{a.dueDate?(od?`Overdue · ${fmtShort(a.dueDate)}`:`Due ${fmtShort(a.dueDate)}`):"No due date"}</div>
+                </div>
+                <span className="badge" style={{background:sb.bg,color:sb.color}}>{sb.label}</span>
+              </div>
+            );
+          })}
+        </div>
+        {selAssign&&<AssignDetail a={selAssign} onClose={()=>setSelAssign(null)}/>}
+      </>
+    );
+  };
+
+  const Archive = () => (
+    <>
+      <div className="hdr-dark"><h1>Archive</h1><p>Past semesters</p></div>
+      <div className="arch-list">
+        {pastSems.length===0?(
+          <div className="empty" style={{marginTop:24}}><div className="empty-ic"><Icon name="archive" size={24} color={C.textMuted}/></div><h3>No Archives Yet</h3><p>Past semesters appear here</p></div>
+        ):pastSems.map(sem=>{
+          const subs=data.subjects.filter(s=>s.semesterId===sem.id);
+          const as=data.assignments.filter(a=>a.semesterId===sem.id);
+          const cs=data.conferences.filter(c=>c.semesterId===sem.id);
+          const done=as.filter(a=>a.status==="Done").length;
+          return (
+            <div key={sem.id} className="arcard">
+              <div className="arcard-n">{sem.name}</div>
+              <div className="arcard-d">{fmtShort(sem.startDate)} – {fmtShort(sem.endDate)}</div>
+              <div className="ar-stats">
+                <div className="ar-s"><strong>{subs.length}</strong> subjects</div>
+                <div className="ar-s"><strong>{as.length}</strong> assignments</div>
+                <div className="ar-s"><strong>{done}/{as.length}</strong> done</div>
+                <div className="ar-s"><strong>{cs.length}</strong> conferences</div>
+              </div>
+              <button className="bs" style={{marginTop:12}} onClick={()=>setCur(sem.id)}>Set as Current</button>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+
+  const Settings = () => (
+    <>
+      <div className="hdr-dark"><h1>Settings</h1></div>
+      <div className="ss-sec">
+        <h2>Semesters</h2>
+        {data.semesters.map(sem=>(
+          <div key={sem.id} className="ss-item">
+            <div><div className="ss-lbl">{sem.name}</div><div className="ss-sub">{fmtShort(sem.startDate)} – {fmtShort(sem.endDate)}</div></div>
+            {sem.isCurrent?<div className="cdot"/>:<button className="bs" style={{width:"auto",padding:"5px 12px",fontSize:12,marginTop:0}} onClick={()=>setCur(sem.id)}>Set Current</button>}
+          </div>
+        ))}
+        <button className="bp" style={{marginTop:8}} onClick={()=>{setEditTarget(null);setModal("semester");}}>+ Add Semester</button>
+      </div>
+      <div className="ss-sec">
+        <h2>Current Subjects</h2>
+        {curSubs.map(sub=>(
+          <div key={sub.id} className="ss-item">
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{width:12,height:12,borderRadius:3,background:sub.color,flexShrink:0}}/>
+              <div className="ss-lbl">{sub.name}</div>
+            </div>
+            <div style={{display:"flex",gap:6}}>
+              <button style={{background:"none",border:"none",cursor:"pointer",padding:4}} onClick={()=>{setEditTarget(sub);setModal("subject");}}><Icon name="edit" size={15} color={C.blueGray}/></button>
+              <button style={{background:"none",border:"none",cursor:"pointer",padding:4}} onClick={()=>{if(window.confirm("Delete subject and all its assignments?"))delSub(sub.id);}}><Icon name="trash" size={15} color={C.danger}/></button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  const fabAction = () => {
+    setEditTarget(null);
+    if(seg==="conferences") setModal("conference");
+    else if(selSub) setModal("assignment");
+    else setModal("subject");
+  };
+
+  const navTo = t => { setTab(t); setSelSub(null); setSelConf(null); setSelAssign(null); };
+
+  return (
+    <>
+      <style>{CSS}</style>
+      <div className="app">
+        <div className="scr">
+          {tab==="dashboard"&&(selSub?<SubjectDetail/>:<Dashboard/>)}
+          {tab==="archive"&&<Archive/>}
+          {tab==="settings"&&<Settings/>}
+        </div>
+        {tab==="dashboard"&&!modal&&!selConf&&!selAssign&&(
+          <button className="fab" onClick={fabAction}><Icon name="plus" size={22} color="white"/></button>
+        )}
+        <nav className="bottom-nav">
+          {[["dashboard","dashboard","Dashboard"],["archive","archive","Archive"],["settings","settings","Settings"]].map(([id,ic,lb])=>(
+            <button key={id} className={`nav-item${tab===id?" active":""}`} onClick={()=>navTo(id)}>
+              <Icon name={ic} size={21} color={tab===id?C.maroon:C.blueGray}/>{lb}
+            </button>
+          ))}
+        </nav>
+        {modal==="subject"&&<SubjForm/>}
+        {modal==="assignment"&&<AssignForm/>}
+        {modal==="conference"&&<ConfForm/>}
+        {modal==="semester"&&<SemForm/>}
+      </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+
+// Hide splash after load
+window.addEventListener("load", () => {
+  setTimeout(() => {
+    const s = document.getElementById("splash");
+    if(s) { s.classList.add("hidden"); setTimeout(()=>s.remove(),400); }
+  }, 1200);
+});
+</script>
+
+<!-- Service Worker Registration -->
+<script>
+if("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
